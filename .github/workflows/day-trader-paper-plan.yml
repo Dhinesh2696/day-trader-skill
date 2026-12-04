@@ -1,0 +1,67 @@
+name: Day Trader paper plan
+on:
+  workflow_dispatch:
+    inputs:
+      ticker:
+        description: User-selected US ticker
+        required: true
+        type: string
+      stage:
+        description: Run news and entry first; plan only after news review; size only after replay review
+        type: choice
+        options: [news, plan, size]
+        default: news
+      usd_per_gbp:
+        description: Verified USD per GBP rate (required for size)
+        required: false
+        type: string
+      cost_reserve_gbp:
+        description: Estimated total round-trip costs in GBP (required for size)
+        required: false
+        type: string
+permissions:
+  contents: read
+jobs:
+  paper:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      TICKER: ${{ inputs.ticker }}
+      STAGE: ${{ inputs.stage }}
+      FX: ${{ inputs.usd_per_gbp }}
+      COST: ${{ inputs.cost_reserve_gbp }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run original skills (no broker)
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TICKER" =~ ^[A-Z]{1,5}([.-][A-Z])?$ ]]
+          mkdir -p trader
+          if [[ "$STAGE" == news ]]; then
+            rc=0
+            python3 trader-news/news.py --tickers "$TICKER" --hours 24 --json --dry-run || rc=$?
+            test "$rc" -le 1
+            python3 trader-entry/entry.py check "$TICKER" --json
+            exit
+          fi
+          python3 trader-entry/entry.py check "$TICKER" --write
+          python3 trader-exit/exit.py plan --stop or-mid --target 2R --write
+          python3 trader-timemachine/timemachine.py run --until 15:55 --write
+          python3 trader-alerts/alerts.py add --from-plan
+          if [[ "$STAGE" == plan ]]; then exit; fi
+          python3 - <<'PY'
+          import json, os, math
+          fx=float(os.environ["FX"])
+          cost=float(os.environ["COST"])
+          assert math.isfinite(fx) and fx>0 and math.isfinite(cost) and 0<=cost<0.5
+          with open("trader-budget/config.example.json") as f: c=json.load(f)
+          c.update(budget=100*fx,max_position_pct=25,max_order_usd=(25-cost)*fx,max_loss_per_trade_usd=(0.5-cost)*fx,max_daily_loss_usd=(1-2*cost)*fx,max_trades_per_day=2,min_reward_risk=2,require_stop=True,paper=True,fractional=False,allow_margin=False,allow_short=False,allow_options=False)
+          c.pop("sec_user_agent",None)
+          with open("trader/config.json","w") as f: json.dump(c,f)
+          PY
+          python3 trader-alerts/alerts.py quote "$TICKER" --write
+          python3 trader-budget/size.py --write
+          python3 trader-risk/check.py --json
+          echo "Proposal only. No broker invoked. Fresh runner has no prior trade ledger; do not treat PASS as daily clearance."
