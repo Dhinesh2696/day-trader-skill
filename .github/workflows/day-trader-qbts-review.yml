@@ -1,0 +1,23 @@
+name: QBTS Paper Review
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/day-trader-qbts-review.yml'
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Original news
+        run: |
+          rc=0
+          python3 trader-news/news.py --tickers QBTS --hours 24 --json --dry-run || rc=$?
+          test "$rc" -le 1
+      - name: Original entry observation only
+        run: python3 trader-entry/entry.py check QBTS --json
