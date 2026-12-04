@@ -1,0 +1,31 @@
+name: Day Trader Diagnostics
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/day-trader-diagnostics.yml'
+permissions:
+  contents: read
+jobs:
+  diagnostics:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check original CLI interfaces
+        run: |
+          set -e
+          python3 trader-entry/entry.py --help
+          python3 trader-exit/exit.py --help
+          python3 trader-timemachine/timemachine.py --help
+          python3 trader-budget/size.py --help
+          python3 trader-risk/check.py --help
+          python3 trader-alerts/alerts.py --help
+      - name: Check SEC configuration and news
+        run: |
+          test -n "$SEC_USER_AGENT" || { echo "SEC secret missing"; exit 1; }
+          python3 trader-news/news.py --tickers NOK LLY SNOW MRNA CDE XOM VALE DUOL --hours 24 --json --dry-run
+      - name: Test market clock
+        run: python3 trader-alerts/alerts.py clock
