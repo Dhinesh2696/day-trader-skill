@@ -1,0 +1,16 @@
+name: Day Trader connectivity and scan
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run original scanner
+        shell: bash
+        run: |
+          date -u
+          python3 trader-scanner/scan.py orb --symbols S,CHPT,DOCU,ALVO,PD --no-write --json
