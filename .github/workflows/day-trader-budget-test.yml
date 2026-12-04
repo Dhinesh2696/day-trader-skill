@@ -1,0 +1,32 @@
+name: Day Trader Budget Test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/day-trader-budget-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test GBP limits using synthetic fixtures only
+        run: |
+          set -euo pipefail
+          mkdir -p trader
+          python3 - <<'PY'
+          import json
+          # Synthetic test rate, not a current quote.
+          fx=1.25
+          cost=0.10
+          c=json.load(open("trader-budget/config.example.json"))
+          c.update(budget=100*fx,max_position_pct=25,max_order_usd=(25-cost)*fx,max_loss_per_trade_usd=(0.5-cost)*fx,max_daily_loss_usd=(1-2*cost)*fx,max_trades_per_day=2,min_reward_risk=2,paper=True,allow_margin=False,allow_short=False,allow_options=False)
+          json.dump(c,open("trader/config.json","w"))
+          PY
+          python3 trader-exit/exit.py plan --symbol TSLA --entry 364.18 --or-high 362.18 --or-low 354.47 --now "2026-10-19 10:15" --write
+          rc=0
+          python3 trader-budget/size.py --now "2026-10-19 10:15" --write || rc=$?
+          test "$rc" -eq 1
+          test ! -f trader/orders.json
+          echo "Unaffordable whole-share proposal correctly refused"
