@@ -1,0 +1,40 @@
+name: Day Trader Scheduled Scan
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '*/5 13-21 * * 1-5'
+permissions:
+  contents: read
+concurrency:
+  group: day-trader-scheduled-scan
+  cancel-in-progress: false
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Original scanner during entry window
+        shell: bash
+        run: |
+          set -euo pipefail
+          t=$(TZ=America/New_York date +%H%M)
+          if [[ "$t" < 0950 || "$t" > 1530 ]]; then echo "Outside entry window"; exit 0; fi
+          python3 trader-alerts/alerts.py clock | tee clock.txt
+          grep -q 'NYSE OPEN' clock.txt || exit 0
+          python3 trader-scanner/scan.py universe
+          rc=0
+          python3 trader-scanner/scan.py orb --no-write --json > scan-result.json || rc=$?
+          cat scan-result.json
+          python3 - "$rc" <<'PY'
+          import json,sys
+          d=json.load(open("scan-result.json"))
+          assert int(sys.argv[1]) in (0,1) and d["counts"]["scanned"]>0
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scan-result
+          path: scan-result.json
+          if-no-files-found: ignore
+          retention-days: 7
