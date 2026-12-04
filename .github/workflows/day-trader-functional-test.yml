@@ -1,0 +1,41 @@
+name: Day Trader Functional Test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/day-trader-functional-test.yml'
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Historical example only, no broker
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p trader
+          python3 - <<'PY'
+          import json
+          c=json.load(open("trader-budget/config.example.json"))
+          c.update(paper=True,min_reward_risk=2,allow_margin=False,allow_short=False,allow_options=False)
+          json.dump(c,open("trader/config.json","w"))
+          PY
+          python3 trader-entry/entry.py check TSLA --now "2026-10-19 10:15" --write
+          python3 trader-exit/exit.py plan --now "2026-10-19 10:15" --target 2R --write
+          python3 trader-timemachine/timemachine.py run --now "2026-10-19 10:15" --until 15:55 --write
+          python3 trader-alerts/alerts.py add --from-plan
+          python3 trader-budget/size.py --now "2026-10-19 10:15" --write
+          python3 trader-risk/check.py --now "2026-10-19 10:15" --json
+          python3 - <<'PY'
+          import json
+          p="trader/config.json"
+          c=json.load(open(p)); c["max_loss_per_trade_usd"]=0.01
+          json.dump(c,open(p,"w"))
+          PY
+          rc=0
+          python3 trader-risk/check.py --now "2026-10-19 10:15" --json || rc=$?
+          test "$rc" -eq 1
+          echo "Expected risk rejection observed"
