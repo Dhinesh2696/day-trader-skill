@@ -6,11 +6,27 @@ permissions:
 jobs:
   scan:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
-      - name: Run original scanner
+      - name: Build original US stock universe
+        run: python3 trader-scanner/scan.py universe
+      - name: Run original full universe scanner
         shell: bash
         run: |
           date -u
-          python3 trader-scanner/scan.py orb --symbols S,CHPT,DOCU,ALVO,PD --no-write --json
+          rc=0
+          python3 trader-scanner/scan.py orb --no-write --json > scan-result.json || rc=$?
+          cat scan-result.json
+          python3 - "$rc" <<'PY'
+          import json, sys
+          rc = int(sys.argv[1])
+          with open("scan-result.json") as f:
+              data = json.load(f)
+          counts = data["counts"]
+          if rc not in (0, 1) or counts["scanned"] <= 0:
+              raise SystemExit("Scan failed or no usable charts")
+          if rc == 1 and data["hits"]:
+              raise SystemExit("Unexpected scanner exit code")
+          print("Scan completed; inspect coverage and unconfirmed candidates before using results.")
+          PY
