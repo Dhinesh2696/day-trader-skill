@@ -1,0 +1,19 @@
+name: Day Trader News
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  news:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Run original news skill
+        env:
+          SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+        run: |
+          rc=0
+          python3 trader-news/news.py --tickers NOK LLY SNOW MRNA CDE XOM VALE DUOL --hours 24 --json --dry-run || rc=$?
+          echo "News script exit code: $rc"
+          test "$rc" -le 1
