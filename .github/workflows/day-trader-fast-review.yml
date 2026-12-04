@@ -1,0 +1,41 @@
+name: Day Trader Fast Review
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: User-approved watchlist, comma separated
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      TICKERS: ${{ inputs.tickers }}
+      SEC_USER_AGENT: ${{ secrets.SEC_USER_AGENT }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prefetch news and observe entries in parallel
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$TICKERS" =~ ^[A-Z]{1,5}([.-][A-Z])?(,[A-Z]{1,5}([.-][A-Z])?){0,7}$ ]]
+          IFS=, read -ra symbols <<< "$TICKERS"
+          mkdir -p review
+          (
+            rc=0
+            python3 trader-news/news.py --tickers "${symbols[@]}" --hours 24 --json --dry-run > review/news.json || rc=$?
+            test "$rc" -le 1
+            python3 -m json.tool review/news.json >/dev/null
+          ) &
+          news_pid=$!
+          rc=0
+          for symbol in "${symbols[@]}"; do
+            python3 trader-entry/entry.py check "$symbol" --json > "review/$symbol.json" || rc=1
+          done
+          wait "$news_pid" || rc=1
+          for f in review/*.json; do echo "$f"; cat "$f"; done
+          echo "Observation only: verify news before acting on entry. No plan, sizing, or order authorised."
+          exit "$rc"
